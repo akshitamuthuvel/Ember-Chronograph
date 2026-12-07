@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121314">
+  <meta name="description" content="Enter the Cinder-Hearth Chronograph, a clockwork blacksmith's bellows room of fire, brass, and precision timing.">
+  <title>Cinder-Hearth Chronograph</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <main class="workshop" id="workshop">
+    <canvas class="scene" id="scene" aria-hidden="true"></canvas>
+    <div class="scene-vignette" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <a class="brand-mark" href="#" id="brandHome" aria-label="Cinder-Hearth Chronograph home">
+        <span class="brand-sigil" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="12" cy="12" r="8.5"/>
+            <circle cx="12" cy="12" r="2.5"/>
+            <path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M19.4 4.6l-2.1 2.1M6.7 17.3l-2.1 2.1"/>
+          </svg>
+        </span>
+        <span>CINDER <span class="brand-divider">/</span> HEARTH</span>
+      </a>
+
+      <div class="topbar-status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="statusText">BELLOWS CHAMBER ACTIVE</span>
+        <span class="status-separator" aria-hidden="true">·</span>
+        <span class="chrono-clock" id="chronoClock">00:00:00</span>
+      </div>
+
+      <button class="sound-toggle" id="soundToggle" type="button" aria-label="Toggle sound" title="Toggle sound">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 10v4h4l5 4V6l-5 4H4Z"/>
+          <path class="sound-wave" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/>
+        </svg>
+        <span id="soundLabel">SOUND ON</span>
+      </button>
+    </header>
+
+    <section class="content" id="menuSection" aria-label="Main menu">
+      <div class="menu-panel">
+        <div class="eyebrow"><span class="eyebrow-rule"></span> HOROLOGICAL FOUNDRY · CHAMBER IV</div>
+        <h1 class="hero-title">
+          <span class="title-line">Cinder-Hearth</span>
+          <span class="title-accent">Chronograph</span>
+        </h1>
+        <p class="intro">Where molten brass keeps the measure, and every measured strike tempers time itself.</p>
+
+        <div class="ornament" aria-hidden="true">
+          <span></span>
+          <i>◈</i>
+          <span></span>
+        </div>
+
+        <nav class="menu-actions" aria-label="Game menu">
+          <button class="menu-button primary" data-action="play" type="button">
+            <span class="button-mech" aria-hidden="true"></span>
+            <span class="button-icon" aria-hidden="true">⚒</span>
+            <span class="button-label">Play Game</span>
+            <span class="button-meta">RESUME FORGE</span>
+            <span class="button-arrow" aria-hidden="true">→</span>
+          </button>
+          <button class="menu-button" data-action="levels" type="button">
+            <span class="button-mech" aria-hidden="true"></span>
+            <span class="button-icon" aria-hidden="true">◈</span>
+            <span class="button-label">Level Selection</span>
+            <span class="button-meta" id="menuLevelMeta">05 COMMISSIONS</span>
+            <span class="button-arrow" aria-hidden="true">→</span>
+          </button>
+          <button class="menu-button" data-action="howto" type="button">
+            <span class="button-mech" aria-hidden="true"></span>
+            <span class="button-icon" aria-hidden="true">⌘</span>
+            <span class="button-label">How to Play</span>
+            <span class="button-meta">MANUAL</span>
+            <span class="button-arrow" aria-hidden="true">→</span>
+          </button>
+          <button class="menu-button" data-action="settings" type="button">
+            <span class="button-mech" aria-hidden="true"></span>
+            <span class="button-icon" aria-hidden="true">⚙</span>
+            <span class="button-label">Settings</span>
+            <span class="button-meta">CALIBRATE</span>
+            <span class="button-arrow" aria-hidden="true">→</span>
+          </button>
+          <button class="menu-button" data-action="credits" type="button">
+            <span class="button-mech" aria-hidden="true"></span>
+            <span class="button-icon" aria-hidden="true">✧</span>
+            <span class="button-label">Credits</span>
+            <span class="button-meta">GUILD LEDGER</span>
+            <span class="button-arrow" aria-hidden="true">→</span>
+          </button>
+        </nav>
+
+        <div class="menu-stats" aria-label="Workshop summary">
+          <div class="stat-chip">
+            <span class="stat-label">BEST RANK</span>
+            <span class="stat-value" id="menuBestRank">—</span>
+          </div>
+          <div class="stat-chip">
+            <span class="stat-label">COMMISSIONS</span>
+            <span class="stat-value" id="menuClearedCount">0 / 5</span>
+          </div>
+          <div class="stat-chip">
+            <span class="stat-label">HEARTH DRAFT</span>
+            <span class="stat-value" id="menuHearthTemp">860°C</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="workshop-note" aria-label="Workshop details">
+      <span class="note-icon" aria-hidden="true">◷</span>
+      <div>
+        <span class="note-label">THE BELLOWS GALLERY</span>
+        <span class="note-copy">Copper carries the breath. Bronze keeps the beat. Click the bellows or watch the gears turn.</span>
+      </div>
+    </aside>
+
+    <div class="scene-coordinates" aria-hidden="true">51°30′26.4″N&nbsp; 00°07′39.0″W <span>—</span> BELLOWS BAY 04</div>
+
+    <footer class="footer">
+      <span>© 1894 — THE CINDER-HEARTH GUILD</span>
+      <span class="footer-center">TEMPERED BY HAND <i>✳</i></span>
+      <span>CHRONO ENGINE v2.4 <b>●</b></span>
+    </footer>
+
+    <section class="game-screen" id="gameScreen" aria-label="Forging game" hidden>
+      <div class="game-nav-row">
+        <button class="back-button" id="backButton" type="button">← &nbsp;WORKSHOP MENU</button>
+        <span class="level-count" id="levelCount">COMMISSION 01 / 05</span>
+      </div>
+
+      <div class="game-head">
+        <span class="eyebrow"><span class="eyebrow-rule"></span> <span id="commissionEyebrow">THE FIRST COMMISSION</span></span>
+      </div>
+      <h2 class="game-title" id="gameTitle">Escapement<br><span>Mainspring Blade</span></h2>
+      <p class="game-instruction" id="gameInstruction">Pump the bellows to keep the furnace bright, then strike when the chronograph needle crosses the gold ember zone.</p>
+
+      <div class="game-telemetry" aria-label="Forging telemetry">
+        <div class="telemetry-cell">
+          <span class="telemetry-label">CHRONO TIME</span>
+          <span class="telemetry-value" id="gameTimer">00:00.0</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">HEARTH TEMP</span>
+          <span class="telemetry-value" id="hearthTemp">880°C</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">PRECISION</span>
+          <span class="telemetry-value" id="accuracyStat">100%</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">STREAK</span>
+          <span class="telemetry-value" id="streakStat">×0</span>
+        </div>
+      </div>
+
+      <div class="forge-widget" aria-label="Forging timing meter">
+        <div class="meter-labels">
+          <span>UNDER-DRAWN</span>
+          <span>TRUE TEMPER</span>
+          <span>OVER-FIRED</span>
+        </div>
+        <div class="meter-track" id="meterTrack">
+          <span class="sweet-zone" id="sweetZone"></span>
+          <span class="perfect-zone" id="perfectZone"></span>
+          <span class="meter-needle" id="meterNeedle"></span>
+        </div>
+        <div class="heat-bar-row">
+          <span class="heat-bar-label">BELLOWS PRESSURE</span>
+          <div class="heat-bar-track"><span class="heat-bar-fill" id="heatBarFill"></span></div>
+        </div>
+        <div class="meter-tip"><span>SPACE</span> strike anvil &nbsp;·&nbsp; <span>B</span> pump bellows</div>
+      </div>
+
+      <div class="game-actions-row">
+        <button class="strike-button" id="strikeButton" type="button">
+          <span aria-hidden="true">⚒</span>
+          <span>STRIKE ANVIL</span>
+        </button>
+        <button class="bellows-button" id="bellowsButton" type="button" title="Pump the bellows to raise heat and widen the sweet zone">
+          <span aria-hidden="true">≋</span>
+          <span>PUMP BELLOWS</span>
+        </button>
+      </div>
+
+      <div class="game-progress">
+        <div class="progress-label">
+          <span>TEMPER PROGRESS</span>
+          <span id="progressText">0 / 4 TRUE STRIKES</span>
+        </div>
+        <div class="progress-track"><span id="progressFill"></span></div>
+      </div>
+
+      <div class="game-feedback" id="gameFeedback" aria-live="polite">THE STEEL IS AT TEMPER. WATCH THE PENDULUM.</div>
+
+      <div class="commission-complete" id="commissionComplete" hidden>
+        <div class="complete-badge" id="completeRank">RANK S</div>
+        <div class="complete-summary" id="completeSummary">Tempered in 14.2s · 100% Precision</div>
+        <div class="complete-buttons">
+          <button class="menu-button primary compact" id="nextLevelButton" type="button">
+            <span class="button-label">Next Commission</span>
+            <span class="button-arrow" aria-hidden="true">→</span>
+          </button>
+          <button class="menu-button compact" id="replayLevelButton" type="button">
+            <span class="button-label">Reforge</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div class="modal-backdrop" id="modalBackdrop" hidden>
+      <section class="dialog" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+        <button class="dialog-close" id="dialogClose" type="button" aria-label="Close dialog">×</button>
+        <div class="eyebrow"><span class="eyebrow-rule"></span> <span id="dialogEyebrow">THE FOUNDRY LEDGER</span></div>
+        <h2 id="dialogTitle"></h2>
+        <div class="dialog-content" id="dialogContent"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
