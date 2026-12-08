@@ -10,6 +10,8 @@
       eyebrow: 'THE FIRST COMMISSION',
       title: 'Escapement',
       accent: 'Mainspring Blade',
+      difficulty: 'APPRENTICE',
+      difficultyDesc: 'Steady pendulum tempo with a forgiving golden temper band.',
       instruction: 'Pump the bellows to keep the furnace bright, then strike when the needle crosses the gold temper zone.',
       strikesNeeded: 4,
       needleSpeed: 0.72,
@@ -24,6 +26,8 @@
       eyebrow: 'THE SECOND COMMISSION',
       title: 'Balance Wheel',
       accent: 'Brass Arbor',
+      difficulty: 'JOURNEYMAN',
+      difficultyDesc: 'Brisker chronograph sweep with a gently shifting sweet zone.',
       instruction: 'A finer horological spindle. Keep hearth pressure steady before each measured hammer fall.',
       strikesNeeded: 5,
       needleSpeed: 0.92,
@@ -38,6 +42,8 @@
       eyebrow: 'THE THIRD COMMISSION',
       title: 'Copper Tuyere',
       accent: 'Regulator Valve',
+      difficulty: 'ARTISAN',
+      difficultyDesc: 'Faster cooling draw requiring rhythmic bellows stoking.',
       instruction: 'Heavy copper draws heat quickly. Alternate bellows pumps with decisive strikes.',
       strikesNeeded: 6,
       needleSpeed: 1.08,
@@ -52,6 +58,8 @@
       eyebrow: 'THE FOURTH COMMISSION',
       title: 'Chronograph',
       accent: 'Tourbillon Cage',
+      difficulty: 'MASTER',
+      difficultyDesc: 'Swift needle sweep paired with active temper-band oscillation.',
       instruction: 'The temper zone shifts subtly with the pendulum. Wait for alignment—never rush hot brass.',
       strikesNeeded: 7,
       needleSpeed: 1.24,
@@ -66,6 +74,8 @@
       eyebrow: 'THE MASTER COMMISSION',
       title: 'Grand Foundry',
       accent: 'Sovereign Calibre',
+      difficulty: 'GRANDMASTER',
+      difficultyDesc: 'Razor-thin true temper, rapid cadence, and intense hearth cooling.',
       instruction: 'Forge the guild timepiece core. Maintain peak hearth draft under rapid escapement cadence.',
       strikesNeeded: 8,
       needleSpeed: 1.42,
@@ -83,24 +93,34 @@
     settings: {
       soundEnabled: true,
       volume: 0.65,
-      particles: 'balanced',
+      musicVolume: 0.45,
+      animationQuality: 'balanced',
+      controlScheme: 'standard',
       parallax: true,
       clockTicks: true
     },
     records: {}
   };
 
+  function cloneDefaultSave() {
+    return JSON.parse(JSON.stringify(defaultSave));
+  }
+
   function loadSave() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return structuredClone(defaultSave);
+      if (!raw) return cloneDefaultSave();
       const parsed = JSON.parse(raw);
+      const loadedSettings = { ...defaultSave.settings, ...(parsed.settings || {}) };
+      if (parsed.settings && parsed.settings.particles && !parsed.settings.animationQuality) {
+        loadedSettings.animationQuality = parsed.settings.particles === 'lush' ? 'ultra' : parsed.settings.particles;
+      }
       return {
-        settings: { ...defaultSave.settings, ...(parsed.settings || {}) },
+        settings: loadedSettings,
         records: parsed.records || {}
       };
     } catch {
-      return structuredClone(defaultSave);
+      return cloneDefaultSave();
     }
   }
 
@@ -156,6 +176,7 @@
   const nextLevelButtonEl = document.getElementById('nextLevelButton');
   const replayLevelButtonEl = document.getElementById('replayLevelButton');
 
+  const meterTipEl = document.getElementById('meterTip');
   const modalBackdropEl = document.getElementById('modalBackdrop');
   const dialogEl = document.getElementById('dialog');
   const dialogCloseEl = document.getElementById('dialogClose');
@@ -170,6 +191,8 @@
     constructor() {
       this.ctx = null;
       this.noiseBuffer = null;
+      this.ambientMaster = null;
+      this.ambientStarted = false;
     }
 
     ensureContext() {
@@ -191,7 +214,40 @@
         }
         this.noiseBuffer = buf;
       }
+      this.ensureAmbientPad();
       return this.ctx;
+    }
+
+    ensureAmbientPad() {
+      if (!this.ctx || this.ambientStarted) return;
+      this.ambientStarted = true;
+      const master = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 340;
+      master.gain.value = 0;
+      filter.connect(master).connect(this.ctx.destination);
+
+      // Warm A-minor9 harmonic foundry drone (110Hz, 164.8Hz, 220Hz, 246.9Hz)
+      const freqs = [110, 164.81, 220, 246.94];
+      freqs.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const oscGain = this.ctx.createGain();
+        osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+        osc.frequency.value = f;
+        oscGain.gain.value = 0.045 / (idx + 1);
+        osc.connect(oscGain).connect(filter);
+        osc.start();
+      });
+
+      this.ambientMaster = master;
+      this.updateAmbientVolume();
+    }
+
+    updateAmbientVolume() {
+      if (!this.ctx || !this.ambientMaster) return;
+      const target = saveData.settings.soundEnabled ? saveData.settings.musicVolume * 0.24 : 0;
+      this.ambientMaster.gain.setTargetAtTime(target, this.ctx.currentTime, 0.15);
     }
 
     gainLevel(scale = 1) {
@@ -328,6 +384,8 @@
     screenShake: 0,
     bellowsHitbox: { x: 0, y: 0, w: 0, h: 0 },
     anvilHitbox: { x: 0, y: 0, w: 0, h: 0 },
+    chronoHitbox: { x: 0, y: 0, r: 0 },
+    lapResetOffset: 0,
 
     // Forging gameplay state
     levelIndex: 0,
@@ -353,9 +411,9 @@
   const shockwaves = [];
 
   function densityMultiplier() {
-    const p = saveData.settings.particles;
-    if (p === 'low') return 0.5;
-    if (p === 'lush') return 1.5;
+    const q = saveData.settings.animationQuality;
+    if (q === 'low') return 0.5;
+    if (q === 'ultra') return 1.5;
     return 1.0;
   }
 
@@ -498,6 +556,9 @@
 
     // Layer 1: Detailed Stone Walls & Clerestory Window
     drawStoneArchitecture(w, h, parX * 0.35, parY * 0.35, lightIntensity);
+
+    // Subtle moving shadows across workshop masonry
+    drawMovingShadows(w, h, parX * 0.42, parY * 0.42, lightIntensity);
 
     // Layer 2: Background Mechanical Clockwork Gears, Pendulum & Chronograph Dial
     drawChronographAssembly(w, h, parX * 0.5, parY * 0.5, lightIntensity);
@@ -703,25 +764,56 @@
     ctx.restore();
   }
 
+  function drawMovingShadows(w, h, ox, oy, light) {
+    if (saveData.settings.animationQuality === 'low') return;
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // Sweeping shadow from pendulum & overhead rigging reacting to furnace pulse
+    const sway = Math.sin(state.time * 2.15) * 44;
+    const shadowGrad = ctx.createLinearGradient(w * 0.45, 0, w * 0.95, h);
+    shadowGrad.addColorStop(0, 'rgba(6, 7, 9, 0.24)');
+    shadowGrad.addColorStop(0.5, 'rgba(6, 7, 9, 0.08)');
+    shadowGrad.addColorStop(1, 'rgba(6, 7, 9, 0.28)');
+
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.58 + sway * 0.3, 0);
+    ctx.lineTo(w * 0.65 + sway * 0.3, 0);
+    ctx.lineTo(w * 0.72 + sway, h * 0.85);
+    ctx.lineTo(w * 0.54 + sway, h * 0.85);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft rhythmic shadow band shifting across right wall
+    const drift = Math.sin(state.time * 0.65) * 26;
+    ctx.fillStyle = `rgba(8, 9, 12, ${0.14 + (1.1 - light) * 0.06})`;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.82 + drift, h * 0.44, w * 0.11, h * 0.34, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function drawChronographAssembly(w, h, ox, oy, light) {
     ctx.save();
     ctx.translate(ox, oy);
 
-    const cx = w * 0.68;
-    const cy = h * 0.30;
-    const scale = Math.min(w, h) / 760;
+    const cx = w * 0.66;
+    const cy = h * 0.32;
+    const scale = Math.min(w, h) / 720;
 
     // Interlocking clockwork gears behind the dial
     const t = state.time * 0.35;
-    drawGear(cx - 118 * scale, cy + 44 * scale, 78 * scale, 18, t, 'bronze', 6);
-    drawGear(cx + 114 * scale, cy + 28 * scale, 64 * scale, 15, -t * (18 / 15) + 0.12, 'steel', 5);
-    drawGear(cx - 42 * scale, cy - 84 * scale, 52 * scale, 14, -t * (18 / 14) + 0.2, 'gold', 5);
-    drawGear(cx + 56 * scale, cy + 92 * scale, 48 * scale, 12, t * 1.4, 'copper', 4);
+    drawGear(cx - 126 * scale, cy + 46 * scale, 82 * scale, 18, t, 'bronze', 6);
+    drawGear(cx + 122 * scale, cy + 30 * scale, 68 * scale, 15, -t * (18 / 15) + 0.12, 'steel', 5);
+    drawGear(cx - 46 * scale, cy - 92 * scale, 56 * scale, 14, -t * (18 / 14) + 0.2, 'gold', 5);
+    drawGear(cx + 62 * scale, cy + 96 * scale, 52 * scale, 12, t * 1.4, 'copper', 4);
 
     // Swinging Brass Pendulum
     const pendPivotX = cx;
-    const pendPivotY = cy + 32 * scale;
-    const pendLen = 215 * scale;
+    const pendPivotY = cy + 34 * scale;
+    const pendLen = 224 * scale;
     const pendAngle = Math.sin(state.time * 2.15) * 0.14;
     const bobX = pendPivotX + Math.sin(pendAngle) * pendLen;
     const bobY = pendPivotY + Math.cos(pendAngle) * pendLen;
@@ -734,12 +826,12 @@
     ctx.lineTo(bobX, bobY);
     ctx.stroke();
 
-    const bobGrad = ctx.createRadialGradient(bobX - 5 * scale, bobY - 5 * scale, 2, bobX, bobY, 20 * scale);
+    const bobGrad = ctx.createRadialGradient(bobX - 5 * scale, bobY - 5 * scale, 2, bobX, bobY, 21 * scale);
     bobGrad.addColorStop(0, '#ffe3a3');
     bobGrad.addColorStop(0.55, '#b68642');
     bobGrad.addColorStop(1, '#583e1c');
     ctx.beginPath();
-    ctx.arc(bobX, bobY, 19 * scale, 0, Math.PI * 2);
+    ctx.arc(bobX, bobY, 20 * scale, 0, Math.PI * 2);
     ctx.fillStyle = bobGrad;
     ctx.fill();
     ctx.lineWidth = 1.5;
@@ -747,10 +839,53 @@
     ctx.stroke();
     ctx.restore();
 
-    // Main Chronograph Dial
-    const dialR = 72 * scale;
+    // Central Chronograph Machine + Concentric Rotating Mechanical Rings
+    const dialR = 76 * scale;
+    state.chronoHitbox = { x: cx, y: cy, r: dialR + 34 * scale };
+
     ctx.save();
     ctx.translate(cx, cy);
+
+    // Ring 1 (Outer): Graduated Bronze Azimuth Ring rotating clockwise
+    ctx.save();
+    ctx.rotate(state.time * 0.18);
+    const outerRingR = dialR + 30 * scale;
+    ctx.beginPath();
+    ctx.arc(0, 0, outerRingR, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(164, 124, 72, 0.62)';
+    ctx.lineWidth = 8 * scale;
+    ctx.stroke();
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (outerRingR - 5 * scale), Math.sin(a) * (outerRingR - 5 * scale));
+      ctx.lineTo(Math.cos(a) * (outerRingR + 5 * scale), Math.sin(a) * (outerRingR + 5 * scale));
+      ctx.strokeStyle = i % 6 === 0 ? '#ffd98e' : 'rgba(230, 184, 106, 0.45)';
+      ctx.lineWidth = i % 6 === 0 ? 2.4 : 1.1;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Ring 2 (Middle): Counter-Rotating Vernier Steel Ring with cardinal brackets
+    ctx.save();
+    ctx.rotate(-state.time * 0.31);
+    const midRingR = dialR + 18 * scale;
+    for (let s = 0; s < 4; s++) {
+      const startA = s * (Math.PI / 2) + 0.12;
+      const endA = (s + 1) * (Math.PI / 2) - 0.12;
+      ctx.beginPath();
+      ctx.arc(0, 0, midRingR, startA, endA);
+      ctx.strokeStyle = 'rgba(180, 190, 200, 0.48)';
+      ctx.lineWidth = 4.5 * scale;
+      ctx.stroke();
+
+      // Brass rivet lugs at arc ends
+      ctx.beginPath();
+      ctx.arc(Math.cos(startA) * midRingR, Math.sin(startA) * midRingR, 3 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#e6b86a';
+      ctx.fill();
+    }
+    ctx.restore();
 
     // Outer bronze bezel
     const bezelGrad = ctx.createLinearGradient(-dialR, -dialR, dialR, dialR);
@@ -792,19 +927,48 @@
       ctx.stroke();
     }
 
-    // Real-time hands
+    // Cardinal Roman numerals & recessed sub-dial ring
+    ctx.font = `600 ${Math.max(8, Math.round(10 * scale))}px Cinzel, Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(230, 184, 106, 0.85)';
+    const numerals = [
+      ['XII', 0, -dialR * 0.56],
+      ['III', dialR * 0.56, 0],
+      ['VI', 0, dialR * 0.56],
+      ['IX', -dialR * 0.56, 0]
+    ];
+    for (const [label, nx, ny] of numerals) {
+      ctx.fillText(label, nx, ny);
+    }
+
+    ctx.beginPath();
+    ctx.arc(0, 0, dialR * 0.36, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(164, 124, 72, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Real-time hour/minute + Two Animated Lap-Hands
     const now = new Date();
     const sec = now.getSeconds() + now.getMilliseconds() / 1000;
     const min = now.getMinutes() + sec / 60;
     const hr = (now.getHours() % 12) + min / 60;
 
-    drawDialHand((hr / 12) * Math.PI * 2 - Math.PI / 2, dialR * 0.44, 3.2 * scale, '#e6b86a');
-    drawDialHand((min / 60) * Math.PI * 2 - Math.PI / 2, dialR * 0.64, 2.2 * scale, '#f3ece1');
-    drawDialHand((sec / 60) * Math.PI * 2 - Math.PI / 2, dialR * 0.72, 1.4 * scale, '#d96b27');
+    drawDialHand((hr / 12) * Math.PI * 2 - Math.PI / 2, dialR * 0.42, 3 * scale, 'rgba(200, 207, 214, 0.65)');
+    drawDialHand((min / 60) * Math.PI * 2 - Math.PI / 2, dialR * 0.58, 2 * scale, 'rgba(243, 236, 225, 0.78)');
+
+    // Lap-Hand 1: Fast Primary Golden Chronograph Sweep (12s cycle)
+    const lapTime = Math.max(0, state.time - state.lapResetOffset);
+    const lapFastAngle = ((lapTime / 12) * Math.PI * 2) - Math.PI / 2;
+    drawDialHand(lapFastAngle, dialR * 0.78, 2 * scale, '#ffd98e');
+
+    // Lap-Hand 2: Copper-Orange Split-Lap Register Hand (60s cycle)
+    const lapSplitAngle = ((lapTime / 60) * Math.PI * 2) - Math.PI / 2;
+    drawDialHand(lapSplitAngle, dialR * 0.68, 1.8 * scale, '#ef7d34');
 
     // Center cap
     ctx.beginPath();
-    ctx.arc(0, 0, 5 * scale, 0, Math.PI * 2);
+    ctx.arc(0, 0, 5.5 * scale, 0, Math.PI * 2);
     ctx.fillStyle = '#ffd98e';
     ctx.fill();
 
@@ -985,12 +1149,35 @@
       { x: w * 0.76, y: h * 0.48 }
     ], 8.5);
 
+    // Secondary vertical pressure riser with bolted flange
+    drawCopperPipeSegment([
+      { x: w * 0.79, y: h * 0.16 },
+      { x: w * 0.79, y: h * 0.085 }
+    ], 6.5);
+
     // Air blast tuyere pipe connecting Bellows nozzle -> Furnace firebox
     drawCopperPipeSegment([
       { x: w * 0.53, y: h * 0.65 },
       { x: w * 0.59, y: h * 0.65 },
       { x: w * 0.61, y: h * 0.69 }
     ], 9.5);
+
+    // Brass Valve Handwheel on return pipe
+    const vx = w * 0.81;
+    const vy = h * 0.48;
+    ctx.save();
+    ctx.translate(vx, vy);
+    ctx.rotate(state.time * 0.25 + state.bellowsImpulse * 1.1);
+    ctx.strokeStyle = '#c9974c';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.moveTo(-12, 0);
+    ctx.lineTo(12, 0);
+    ctx.moveTo(0, -12);
+    ctx.lineTo(0, 12);
+    ctx.stroke();
+    ctx.restore();
 
     // Inline Brass Pressure Gauge on the upper pipe
     const gx = w * 0.85;
@@ -1130,7 +1317,7 @@
     }
     ctx.restore();
 
-    // Crisp riveted iron frame around firebox
+    // Crisp riveted iron frame around firebox + lower ash-pit draft glow
     ctx.beginPath();
     ctx.roundRect(mouthX, mouthY, mouthW, mouthH, [mouthW * 0.48, mouthW * 0.48, 6, 6]);
     ctx.lineWidth = 5;
@@ -1139,6 +1326,15 @@
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = `rgba(255, 192, 108, ${0.45 * light})`;
     ctx.stroke();
+
+    // Ash-pit draft slit beneath hearth
+    const pitW = mouthW * 0.62;
+    const pitX = fx - pitW * 0.5;
+    const pitY = mouthY + mouthH + 14;
+    ctx.fillStyle = '#121316';
+    ctx.fillRect(pitX, pitY, pitW, 10);
+    ctx.fillStyle = `rgba(235, 118, 42, ${0.42 * light})`;
+    ctx.fillRect(pitX + 4, pitY + 2, pitW - 8, 5);
 
     ctx.restore();
   }
@@ -1325,15 +1521,34 @@
     ctx.fillStyle = '#5f6770';
     ctx.fillRect(tubX - 39, tubY + 12, 78, 4);
     ctx.fillRect(tubX - 39, tubY + 36, 78, 4);
-    // Water surface catching ember shimmer
+    // Water surface catching ember shimmer + gentle ripples
     ctx.fillStyle = `rgba(92, 128, 148, ${0.42 + 0.1 * light})`;
     ctx.beginPath();
     ctx.ellipse(tubX, tubY + 2, 34, 6, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = `rgba(255, 204, 138, ${0.22 + 0.12 * Math.sin(state.time * 2.2)})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(tubX, tubY + 2, 22 + Math.sin(state.time * 1.8) * 3, 3.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
 
-    // Hero Station: Banded Oak Stump + Horned Steel Anvil
+    // Hero Station Coordinates: Banded Oak Stump + Horned Steel Anvil
     const ax = w * 0.72;
     const ay = floorY - 22;
+
+    // Stacked Bronze & Steel Billets beside the anvil block
+    const ingX = ax + 68;
+    const ingY = floorY + 20;
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 3 - row; col++) {
+        const bx = ingX + col * 18 + row * 9;
+        const by = ingY - row * 9;
+        ctx.fillStyle = (row + col) % 2 === 0 ? '#7d5b34' : '#58606a';
+        ctx.fillRect(bx, by, 15, 7);
+        ctx.fillStyle = `rgba(255, 214, 150, ${0.18 * light})`;
+        ctx.fillRect(bx, by, 15, 1.5);
+      }
+    }
 
     state.anvilHitbox = {
       x: ax - 90,
@@ -1550,6 +1765,22 @@
     ctx.fillRect(lanternX - 7, lanternY - 10, 14, 20);
     ctx.fillStyle = '#ffd98e';
     ctx.fillRect(lanternX - 4, lanternY - 6, 8, 12);
+
+    // Wrought-iron pulley hook on the rightmost chain
+    const hookX = w * 0.91 + Math.sin(state.time * 1.1 + 4.1) * 7;
+    const hookY = h * 0.405;
+    ctx.beginPath();
+    ctx.arc(hookX, hookY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#363c44';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(230, 184, 106, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(hookX, hookY + 13, 6, -0.3, Math.PI * 1.15);
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#6c7580';
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1871,8 +2102,21 @@
     gameInstructionEl.textContent = level.instruction;
 
     updateGameHUDStats();
+    syncControlHintUI();
     setFeedback('THE STEEL IS AT TEMPER. WATCH THE NEEDLE.');
     closeDialog();
+  }
+
+  function syncControlHintUI() {
+    if (!meterTipEl) return;
+    const scheme = saveData.settings.controlScheme;
+    if (scheme === 'alternate') {
+      meterTipEl.innerHTML = '<span>ENTER</span> strike anvil &nbsp;·&nbsp; <span>F</span> pump bellows';
+    } else if (scheme === 'pointer') {
+      meterTipEl.innerHTML = 'Click <span>ANVIL</span> to strike &nbsp;·&nbsp; Click <span>BELLOWS</span> to pump';
+    } else {
+      meterTipEl.innerHTML = '<span>SPACE</span> strike anvil &nbsp;·&nbsp; <span>B</span> pump bellows';
+    }
   }
 
   function returnToMenu() {
@@ -1914,6 +2158,20 @@
     modalBackdropEl.hidden = true;
   }
 
+  function isLevelUnlocked(index) {
+    if (index === 0) return true;
+    const prevCommission = COMMISSIONS[index - 1];
+    return Boolean(saveData.records[prevCommission.id]);
+  }
+
+  function highestUnlockedIndex() {
+    let highest = 0;
+    for (let i = 0; i < COMMISSIONS.length; i++) {
+      if (isLevelUnlocked(i)) highest = i;
+    }
+    return highest;
+  }
+
   function showLevelSelection() {
     openDialog('COMMISSION LEDGER', 'Level Selection', (container) => {
       const grid = document.createElement('div');
@@ -1921,20 +2179,42 @@
 
       COMMISSIONS.forEach((lvl, idx) => {
         const rec = saveData.records[lvl.id];
+        const unlocked = isLevelUnlocked(idx);
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'level-card';
+        if (rec) card.classList.add('is-completed');
+        if (!unlocked) card.classList.add('is-locked');
+
+        const statusHtml = rec
+          ? `<span class="level-status-badge">✓ COMPLETED · RANK ${rec.rank}</span><span>Best ${rec.bestTime}s · ${rec.accuracy}%</span>`
+          : unlocked
+            ? `<span class="level-status-badge">UNLOCKED</span><span>Ready to Forge →</span>`
+            : `<span class="level-status-badge">🔒 LOCKED</span><span>Clear 0${lvl.id - 1} to Unlock</span>`;
+
         card.innerHTML = `
           <div>
-            <div class="level-card-eyebrow">${lvl.eyebrow}</div>
+            <div class="level-card-top">
+              <span class="level-card-eyebrow">${lvl.eyebrow}</span>
+              <span class="level-difficulty-pill">${lvl.difficulty}</span>
+            </div>
             <div class="level-card-title">${lvl.title} — ${lvl.accent}</div>
-            <div class="level-card-desc">${lvl.strikesNeeded} true strikes · Par ${lvl.parTime}s</div>
+            <div class="level-card-desc">${lvl.difficultyDesc}</div>
+            <div class="level-card-specs">${lvl.strikesNeeded} true strikes · Par ${lvl.parTime}s</div>
           </div>
           <div class="level-card-meta">
-            ${rec ? `RANK ${rec.rank}<br>${rec.bestTime}s` : 'UNFORGED<br>ENTER →'}
+            ${statusHtml}
           </div>
         `;
+
         card.addEventListener('click', () => {
+          if (!unlocked) {
+            audio.playMechanicalClick(260);
+            card.classList.remove('is-shaking');
+            void card.offsetWidth;
+            card.classList.add('is-shaking');
+            return;
+          }
           audio.playMechanicalClick(740);
           startLevel(idx);
         });
@@ -1982,91 +2262,152 @@
     });
   }
 
+  function makeSegmentedRow(title, subtitle, options, currentVal, onChange) {
+    const row = document.createElement('div');
+    row.className = 'setting-row';
+    const info = document.createElement('div');
+    info.innerHTML = `<div class="setting-title">${title}</div><div class="setting-sub">${subtitle}</div>`;
+
+    const control = document.createElement('div');
+    control.className = 'setting-control';
+    const group = document.createElement('div');
+    group.className = 'seg-group';
+
+    options.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `seg-btn${opt.value === currentVal ? ' is-active' : ''}`;
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        audio.playMechanicalClick(760);
+        group.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('is-active'));
+        btn.classList.add('is-active');
+        onChange(opt.value);
+      });
+      group.appendChild(btn);
+    });
+
+    control.appendChild(group);
+    row.append(info, control);
+    return row;
+  }
+
   function showSettings() {
     openDialog('WORKSHOP CALIBRATION', 'Settings', (container) => {
       const list = document.createElement('div');
       list.className = 'settings-list';
 
-      // Volume
-      const volRow = document.createElement('div');
-      volRow.className = 'setting-row';
-      volRow.innerHTML = `
+      // Sound Effects Volume
+      const sfxRow = document.createElement('div');
+      sfxRow.className = 'setting-row';
+      sfxRow.innerHTML = `
         <div>
-          <div class="setting-title">Acoustics Volume</div>
-          <div class="setting-sub">Adjust anvil chimes, bellows draft, and clockwork ticks</div>
+          <div class="setting-title">Sound Volume</div>
+          <div class="setting-sub">Anvil chimes, bellows air draft, and mechanical clicks</div>
         </div>
         <div class="setting-control">
-          <input id="setVolume" type="range" min="0" max="1" step="0.05" value="${saveData.settings.volume}">
+          <input class="chrono-range" id="setVolume" type="range" min="0" max="1" step="0.05" value="${saveData.settings.volume}">
+          <span class="range-readout" id="sfxReadout">${Math.round(saveData.settings.volume * 100)}%</span>
         </div>
       `;
 
-      // Particle Density
-      const partRow = document.createElement('div');
-      partRow.className = 'setting-row';
-      partRow.innerHTML = `
+      // Ambient Music Volume
+      const musRow = document.createElement('div');
+      musRow.className = 'setting-row';
+      musRow.innerHTML = `
         <div>
-          <div class="setting-title">Ember & Smoke Density</div>
-          <div class="setting-sub">Control floating cinders, volumetric dust, and anvil sparks</div>
+          <div class="setting-title">Music Volume</div>
+          <div class="setting-sub">Warm ambient horological foundry resonance</div>
         </div>
         <div class="setting-control">
-          <select id="setParticles">
-            <option value="low" ${saveData.settings.particles === 'low' ? 'selected' : ''}>Measured (Low)</option>
-            <option value="balanced" ${saveData.settings.particles === 'balanced' ? 'selected' : ''}>Balanced</option>
-            <option value="lush" ${saveData.settings.particles === 'lush' ? 'selected' : ''}>Lush Foundry</option>
-          </select>
+          <input class="chrono-range" id="setMusicVolume" type="range" min="0" max="1" step="0.05" value="${saveData.settings.musicVolume}">
+          <span class="range-readout" id="musicReadout">${Math.round(saveData.settings.musicVolume * 100)}%</span>
         </div>
       `;
 
-      // Parallax
-      const parRow = document.createElement('div');
-      parRow.className = 'setting-row';
-      parRow.innerHTML = `
-        <div>
-          <div class="setting-title">Depth Parallax</div>
-          <div class="setting-sub">Subtle camera shift responding to cursor movement</div>
-        </div>
-        <div class="setting-control">
-          <select id="setParallax">
-            <option value="true" ${saveData.settings.parallax ? 'selected' : ''}>Enabled</option>
-            <option value="false" ${!saveData.settings.parallax ? 'selected' : ''}>Static</option>
-          </select>
-        </div>
-      `;
+      // Animation Quality
+      const animRow = makeSegmentedRow(
+        'Animation Quality',
+        'Particle count, moving shadow passes, and volumetric shimmer',
+        [
+          { value: 'low', label: 'Low' },
+          { value: 'balanced', label: 'Balanced' },
+          { value: 'ultra', label: 'Ultra' }
+        ],
+        saveData.settings.animationQuality,
+        (val) => {
+          saveData.settings.animationQuality = val;
+          seedParticles();
+          persistSave();
+        }
+      );
+
+      // Control Preferences
+      const ctrlRow = makeSegmentedRow(
+        'Control Preferences',
+        'Choose your forging strike and bellows key bindings',
+        [
+          { value: 'standard', label: 'Space / B' },
+          { value: 'alternate', label: 'Enter / F' },
+          { value: 'pointer', label: 'Pointer' }
+        ],
+        saveData.settings.controlScheme,
+        (val) => {
+          saveData.settings.controlScheme = val;
+          syncControlHintUI();
+          persistSave();
+        }
+      );
+
+      // Depth Parallax
+      const parRow = makeSegmentedRow(
+        'Depth Parallax',
+        'Subtle camera shift responding to cursor movement',
+        [
+          { value: true, label: 'Enabled' },
+          { value: false, label: 'Static' }
+        ],
+        saveData.settings.parallax,
+        (val) => {
+          saveData.settings.parallax = val;
+          persistSave();
+        }
+      );
 
       // Escapement Ticks
-      const tickRow = document.createElement('div');
-      tickRow.className = 'setting-row';
-      tickRow.innerHTML = `
-        <div>
-          <div class="setting-title">Chronograph Escapement Tick</div>
-          <div class="setting-sub">Soft mechanical pulse synced to the workshop dial</div>
-        </div>
-        <div class="setting-control">
-          <select id="setTicks">
-            <option value="true" ${saveData.settings.clockTicks ? 'selected' : ''}>Enabled</option>
-            <option value="false" ${!saveData.settings.clockTicks ? 'selected' : ''}>Muted</option>
-          </select>
-        </div>
-      `;
+      const tickRow = makeSegmentedRow(
+        'Chronograph Ticks',
+        'Soft mechanical pulse synced to the main dial',
+        [
+          { value: true, label: 'On' },
+          { value: false, label: 'Muted' }
+        ],
+        saveData.settings.clockTicks,
+        (val) => {
+          saveData.settings.clockTicks = val;
+          persistSave();
+        }
+      );
 
-      list.append(volRow, partRow, parRow, tickRow);
+      list.append(sfxRow, musRow, animRow, ctrlRow, parRow, tickRow);
       container.appendChild(list);
 
+      const sfxReadout = container.querySelector('#sfxReadout');
+      const musicReadout = container.querySelector('#musicReadout');
+
       container.querySelector('#setVolume').addEventListener('input', (e) => {
-        saveData.settings.volume = parseFloat(e.target.value);
+        const v = parseFloat(e.target.value);
+        saveData.settings.volume = v;
+        sfxReadout.textContent = `${Math.round(v * 100)}%`;
         persistSave();
       });
-      container.querySelector('#setParticles').addEventListener('change', (e) => {
-        saveData.settings.particles = e.target.value;
-        seedParticles();
-        persistSave();
-      });
-      container.querySelector('#setParallax').addEventListener('change', (e) => {
-        saveData.settings.parallax = e.target.value === 'true';
-        persistSave();
-      });
-      container.querySelector('#setTicks').addEventListener('change', (e) => {
-        saveData.settings.clockTicks = e.target.value === 'true';
+
+      container.querySelector('#setMusicVolume').addEventListener('input', (e) => {
+        const v = parseFloat(e.target.value);
+        saveData.settings.musicVolume = v;
+        musicReadout.textContent = `${Math.round(v * 100)}%`;
+        audio.ensureContext();
+        audio.updateAmbientVolume();
         persistSave();
       });
     });
@@ -2114,8 +2455,10 @@
     syncSoundUI();
     persistSave();
     if (saveData.settings.soundEnabled) {
+      audio.ensureContext();
       audio.playMechanicalClick(720);
     }
+    audio.updateAmbientVolume();
   });
 
   brandHomeEl.addEventListener('click', (e) => {
@@ -2129,7 +2472,7 @@
     btn.addEventListener('click', () => {
       audio.playMechanicalClick(620);
       const action = btn.dataset.action;
-      if (action === 'play') startLevel(state.levelIndex);
+      if (action === 'play') startLevel(highestUnlockedIndex());
       else if (action === 'levels') showLevelSelection();
       else if (action === 'howto') showHowToPlay();
       else if (action === 'settings') showSettings();
@@ -2167,7 +2510,7 @@
     state.pointer.ty = e.clientY / Math.max(1, window.innerHeight);
   });
 
-  // Interactive Canvas Clicks (Bellows pump & Anvil strike directly in the room)
+  // Interactive Canvas Clicks (Bellows pump, Chronograph lap-hand reset, & Anvil strike)
   canvas.addEventListener('pointerdown', (e) => {
     if (!modalBackdropEl.hidden) return;
     const anchorX = state.width * 0.68;
@@ -2176,8 +2519,12 @@
     const y = (e.clientY - anchorY) / state.cameraZoom + anchorY;
     const b = state.bellowsHitbox;
     const a = state.anvilHitbox;
+    const c = state.chronoHitbox;
 
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+    if (Math.hypot(x - c.x, y - c.y) <= c.r) {
+      state.lapResetOffset = state.time;
+      audio.playMechanicalClick(960);
+    } else if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
       pumpBellows(true);
     } else if (state.mode === 'playing' && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) {
       strikeAnvil();
@@ -2192,10 +2539,14 @@
     }
 
     if (state.mode === 'playing' && modalBackdropEl.hidden) {
-      if (e.code === 'Space') {
+      const scheme = saveData.settings.controlScheme;
+      const strikeKey = scheme === 'alternate' ? (e.code === 'Enter') : (e.code === 'Space');
+      const bellowsKey = scheme === 'alternate' ? (e.key === 'f' || e.key === 'F') : (e.key === 'b' || e.key === 'B');
+
+      if (strikeKey) {
         e.preventDefault();
         strikeAnvil();
-      } else if (e.key === 'b' || e.key === 'B') {
+      } else if (bellowsKey) {
         e.preventDefault();
         pumpBellows(false);
       }
@@ -2203,6 +2554,7 @@
   });
 
   syncSoundUI();
+  syncControlHintUI();
   refreshMenuStats();
   requestAnimationFrame(tick);
 })();
