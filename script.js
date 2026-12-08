@@ -150,6 +150,8 @@
   const menuBestRankEl = document.getElementById('menuBestRank');
   const menuClearedCountEl = document.getElementById('menuClearedCount');
   const menuHearthTempEl = document.getElementById('menuHearthTemp');
+  const menuPlayMetaEl = document.getElementById('menuPlayMeta');
+  const workshopNoteCopyEl = document.getElementById('workshopNoteCopy');
 
   const gameScreenEl = document.getElementById('gameScreen');
   const backButtonEl = document.getElementById('backButton');
@@ -385,6 +387,10 @@
     bellowsHitbox: { x: 0, y: 0, w: 0, h: 0 },
     anvilHitbox: { x: 0, y: 0, w: 0, h: 0 },
     chronoHitbox: { x: 0, y: 0, r: 0 },
+    chronoHovered: false,
+    bellowsHovered: false,
+    anvilHovered: false,
+    chronoClickPulse: 0,
     lapResetOffset: 0,
 
     // Forging gameplay state
@@ -406,6 +412,7 @@
      ========================================================================= */
   const embers = [];
   const sparks = [];
+  const ambientSparks = [];
   const smokePlumes = [];
   const dustMotes = [];
   const shockwaves = [];
@@ -417,18 +424,37 @@
     return 1.0;
   }
 
+  function createAmbientSpark(randomY = false) {
+    return {
+      x: 0.42 + Math.random() * 0.48,
+      y: randomY ? 0.1 + Math.random() * 0.78 : 0.72 + Math.random() * 0.14,
+      vx: (Math.random() - 0.5) * 0.036,
+      vy: -(0.055 + Math.random() * 0.085),
+      len: 4 + Math.random() * 7,
+      life: randomY ? Math.random() * 3.5 : 0,
+      maxLife: 2.2 + Math.random() * 2.8,
+      phase: Math.random() * Math.PI * 2,
+      color: Math.random() < 0.4 ? '#fff0c4' : '#f5923e'
+    };
+  }
+
   function seedParticles() {
     embers.length = 0;
+    ambientSparks.length = 0;
     smokePlumes.length = 0;
     dustMotes.length = 0;
 
     const mult = densityMultiplier();
     const emberCount = Math.round(46 * mult);
+    const ambientSparkCount = Math.round(24 * mult);
     const smokeCount = Math.round(18 * mult);
     const dustCount = Math.round(28 * mult);
 
     for (let i = 0; i < emberCount; i++) {
       embers.push(createEmber(true));
+    }
+    for (let i = 0; i < ambientSparkCount; i++) {
+      ambientSparks.push(createAmbientSpark(true));
     }
     for (let i = 0; i < smokeCount; i++) {
       smokePlumes.push(createSmoke(true));
@@ -770,11 +796,11 @@
     ctx.translate(ox, oy);
 
     // Sweeping shadow from pendulum & overhead rigging reacting to furnace pulse
-    const sway = Math.sin(state.time * 2.15) * 44;
+    const sway = Math.sin(state.time * 2.15) * 48;
     const shadowGrad = ctx.createLinearGradient(w * 0.45, 0, w * 0.95, h);
-    shadowGrad.addColorStop(0, 'rgba(6, 7, 9, 0.24)');
-    shadowGrad.addColorStop(0.5, 'rgba(6, 7, 9, 0.08)');
-    shadowGrad.addColorStop(1, 'rgba(6, 7, 9, 0.28)');
+    shadowGrad.addColorStop(0, 'rgba(6, 7, 9, 0.28)');
+    shadowGrad.addColorStop(0.5, 'rgba(6, 7, 9, 0.09)');
+    shadowGrad.addColorStop(1, 'rgba(6, 7, 9, 0.32)');
 
     ctx.fillStyle = shadowGrad;
     ctx.beginPath();
@@ -785,11 +811,17 @@
     ctx.closePath();
     ctx.fill();
 
-    // Soft rhythmic shadow band shifting across right wall
-    const drift = Math.sin(state.time * 0.65) * 26;
-    ctx.fillStyle = `rgba(8, 9, 12, ${0.14 + (1.1 - light) * 0.06})`;
+    // Soft rhythmic shadow bands shifting across right & upper-left walls
+    const drift = Math.sin(state.time * 0.65) * 28;
+    ctx.fillStyle = `rgba(8, 9, 12, ${0.16 + (1.15 - light) * 0.07})`;
     ctx.beginPath();
-    ctx.ellipse(w * 0.82 + drift, h * 0.44, w * 0.11, h * 0.34, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(w * 0.82 + drift, h * 0.44, w * 0.12, h * 0.36, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    const leftDrift = Math.cos(state.time * 0.48) * 22;
+    ctx.fillStyle = `rgba(7, 8, 11, ${0.18 + (1.1 - light) * 0.05})`;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.38 + leftDrift, h * 0.26, w * 0.09, h * 0.28, 0.28, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -799,21 +831,28 @@
     ctx.save();
     ctx.translate(ox, oy);
 
+    // Subtle deep-background slowly rotating foundry gears
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    drawGear(w * 0.14, h * 0.2, Math.min(w, h) * 0.16, 20, state.time * 0.08, 'steel', 6);
+    drawGear(w * 0.94, h * 0.74, Math.min(w, h) * 0.14, 16, -state.time * 0.11, 'bronze', 5);
+    ctx.restore();
+
     const cx = w * 0.66;
-    const cy = h * 0.32;
+    const cy = h * 0.35;
     const scale = Math.min(w, h) / 720;
 
     // Interlocking clockwork gears behind the dial
-    const t = state.time * 0.35;
-    drawGear(cx - 126 * scale, cy + 46 * scale, 82 * scale, 18, t, 'bronze', 6);
-    drawGear(cx + 122 * scale, cy + 30 * scale, 68 * scale, 15, -t * (18 / 15) + 0.12, 'steel', 5);
-    drawGear(cx - 46 * scale, cy - 92 * scale, 56 * scale, 14, -t * (18 / 14) + 0.2, 'gold', 5);
-    drawGear(cx + 62 * scale, cy + 96 * scale, 52 * scale, 12, t * 1.4, 'copper', 4);
+    const t = state.time * 0.32;
+    drawGear(cx - 138 * scale, cy + 48 * scale, 88 * scale, 18, t, 'bronze', 6);
+    drawGear(cx + 132 * scale, cy + 32 * scale, 72 * scale, 15, -t * (18 / 15) + 0.12, 'steel', 5);
+    drawGear(cx - 50 * scale, cy - 102 * scale, 60 * scale, 14, -t * (18 / 14) + 0.2, 'gold', 5);
+    drawGear(cx + 68 * scale, cy + 104 * scale, 56 * scale, 12, t * 1.4, 'copper', 4);
 
     // Swinging Brass Pendulum
     const pendPivotX = cx;
-    const pendPivotY = cy + 34 * scale;
-    const pendLen = 224 * scale;
+    const pendPivotY = cy + 38 * scale;
+    const pendLen = 220 * scale;
     const pendAngle = Math.sin(state.time * 2.15) * 0.14;
     const bobX = pendPivotX + Math.sin(pendAngle) * pendLen;
     const bobY = pendPivotY + Math.cos(pendAngle) * pendLen;
@@ -826,12 +865,12 @@
     ctx.lineTo(bobX, bobY);
     ctx.stroke();
 
-    const bobGrad = ctx.createRadialGradient(bobX - 5 * scale, bobY - 5 * scale, 2, bobX, bobY, 21 * scale);
+    const bobGrad = ctx.createRadialGradient(bobX - 5 * scale, bobY - 5 * scale, 2, bobX, bobY, 22 * scale);
     bobGrad.addColorStop(0, '#ffe3a3');
     bobGrad.addColorStop(0.55, '#b68642');
     bobGrad.addColorStop(1, '#583e1c');
     ctx.beginPath();
-    ctx.arc(bobX, bobY, 20 * scale, 0, Math.PI * 2);
+    ctx.arc(bobX, bobY, 21 * scale, 0, Math.PI * 2);
     ctx.fillStyle = bobGrad;
     ctx.fill();
     ctx.lineWidth = 1.5;
@@ -839,29 +878,41 @@
     ctx.stroke();
     ctx.restore();
 
-    // Central Chronograph Machine + Concentric Rotating Mechanical Rings
-    const dialR = 76 * scale;
-    state.chronoHitbox = { x: cx, y: cy, r: dialR + 34 * scale };
+    // Central Chronograph Machine + 3 Concentric Rotating Mechanical Rings
+    const dialR = 86 * scale;
+    const ringHitR = dialR + 40 * scale;
+    state.chronoHitbox = { x: cx, y: cy, r: ringHitR };
 
     ctx.save();
     ctx.translate(cx, cy);
 
+    // Subtle hover/click aura around the chronograph machine
+    const auraStrength = (state.chronoHovered ? 0.28 : 0.12) + state.chronoClickPulse * 0.35;
+    const halo = ctx.createRadialGradient(0, 0, dialR * 0.7, 0, 0, dialR + 54 * scale);
+    halo.addColorStop(0, `rgba(230, 184, 106, ${auraStrength})`);
+    halo.addColorStop(0.6, `rgba(217, 107, 39, ${auraStrength * 0.45})`);
+    halo.addColorStop(1, 'rgba(217, 107, 39, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, dialR + 54 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
     // Ring 1 (Outer): Graduated Bronze Azimuth Ring rotating clockwise
     ctx.save();
     ctx.rotate(state.time * 0.18);
-    const outerRingR = dialR + 30 * scale;
+    const outerRingR = dialR + 34 * scale;
     ctx.beginPath();
     ctx.arc(0, 0, outerRingR, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(164, 124, 72, 0.62)';
-    ctx.lineWidth = 8 * scale;
+    ctx.strokeStyle = state.chronoHovered ? 'rgba(230, 184, 106, 0.85)' : 'rgba(164, 124, 72, 0.65)';
+    ctx.lineWidth = 8.5 * scale;
     ctx.stroke();
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * (outerRingR - 5 * scale), Math.sin(a) * (outerRingR - 5 * scale));
-      ctx.lineTo(Math.cos(a) * (outerRingR + 5 * scale), Math.sin(a) * (outerRingR + 5 * scale));
-      ctx.strokeStyle = i % 6 === 0 ? '#ffd98e' : 'rgba(230, 184, 106, 0.45)';
-      ctx.lineWidth = i % 6 === 0 ? 2.4 : 1.1;
+      ctx.moveTo(Math.cos(a) * (outerRingR - 5.5 * scale), Math.sin(a) * (outerRingR - 5.5 * scale));
+      ctx.lineTo(Math.cos(a) * (outerRingR + 5.5 * scale), Math.sin(a) * (outerRingR + 5.5 * scale));
+      ctx.strokeStyle = i % 6 === 0 ? '#ffd98e' : 'rgba(230, 184, 106, 0.48)';
+      ctx.lineWidth = i % 6 === 0 ? 2.6 : 1.1;
       ctx.stroke();
     }
     ctx.restore();
@@ -869,13 +920,13 @@
     // Ring 2 (Middle): Counter-Rotating Vernier Steel Ring with cardinal brackets
     ctx.save();
     ctx.rotate(-state.time * 0.31);
-    const midRingR = dialR + 18 * scale;
+    const midRingR = dialR + 22 * scale;
     for (let s = 0; s < 4; s++) {
-      const startA = s * (Math.PI / 2) + 0.12;
-      const endA = (s + 1) * (Math.PI / 2) - 0.12;
+      const startA = s * (Math.PI / 2) + 0.13;
+      const endA = (s + 1) * (Math.PI / 2) - 0.13;
       ctx.beginPath();
       ctx.arc(0, 0, midRingR, startA, endA);
-      ctx.strokeStyle = 'rgba(180, 190, 200, 0.48)';
+      ctx.strokeStyle = 'rgba(186, 196, 208, 0.56)';
       ctx.lineWidth = 4.5 * scale;
       ctx.stroke();
 
@@ -887,20 +938,51 @@
     }
     ctx.restore();
 
+    // Ring 3 (Inner): Toothed Escapement Bezel Ring rotating clockwise
+    ctx.save();
+    ctx.rotate(state.time * 0.45);
+    const innerRingR = dialR + 12 * scale;
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (innerRingR - 2.5 * scale), Math.sin(a) * (innerRingR - 2.5 * scale));
+      ctx.lineTo(Math.cos(a) * (innerRingR + 3 * scale), Math.sin(a) * (innerRingR + 3 * scale));
+      ctx.strokeStyle = i % 3 === 0 ? '#ffd98e' : 'rgba(164, 124, 72, 0.65)';
+      ctx.lineWidth = 1.6 * scale;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Mechanical Winding Crown & Twin Chronograph Pushers
+    const pressOffset = state.chronoClickPulse * 4 * scale;
+    [-0.45, 0, 0.45].forEach((angleOffset, idx) => {
+      ctx.save();
+      ctx.rotate(angleOffset);
+      const isCrown = idx === 1;
+      const stemY = -(dialR + (isCrown ? 16 : 15 - pressOffset) * scale);
+      ctx.fillStyle = isCrown ? '#c9974c' : '#9c723c';
+      ctx.fillRect(-3.5 * scale, stemY, 7 * scale, 10 * scale);
+      ctx.fillStyle = isCrown ? '#ffd98e' : '#e6b86a';
+      ctx.beginPath();
+      ctx.roundRect(-6 * scale, stemY - (isCrown ? 6 : 4) * scale, 12 * scale, (isCrown ? 7 : 5) * scale, 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
     // Outer bronze bezel
     const bezelGrad = ctx.createLinearGradient(-dialR, -dialR, dialR, dialR);
-    bezelGrad.addColorStop(0, '#f0cc82');
+    bezelGrad.addColorStop(0, '#f3d18a');
     bezelGrad.addColorStop(0.45, '#9d743e');
     bezelGrad.addColorStop(1, '#3e2c15');
     ctx.beginPath();
-    ctx.arc(0, 0, dialR + 9 * scale, 0, Math.PI * 2);
+    ctx.arc(0, 0, dialR + 8 * scale, 0, Math.PI * 2);
     ctx.fillStyle = bezelGrad;
     ctx.fill();
 
     // Dial face
     const faceGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, dialR);
-    faceGrad.addColorStop(0, '#202227');
-    faceGrad.addColorStop(0.85, '#131518');
+    faceGrad.addColorStop(0, '#22252b');
+    faceGrad.addColorStop(0.84, '#131518');
     faceGrad.addColorStop(1, '#0b0c0e');
     ctx.beginPath();
     ctx.arc(0, 0, dialR, 0, Math.PI * 2);
@@ -908,17 +990,17 @@
     ctx.fill();
 
     // Inner chapter ring & ticks
-    ctx.strokeStyle = `rgba(230, 184, 106, ${0.45 + 0.15 * light})`;
+    ctx.strokeStyle = `rgba(230, 184, 106, ${0.48 + 0.15 * light})`;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(0, 0, dialR * 0.84, 0, Math.PI * 2);
+    ctx.arc(0, 0, dialR * 0.85, 0, Math.PI * 2);
     ctx.stroke();
 
     for (let i = 0; i < 60; i++) {
       const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
       const isMajor = i % 5 === 0;
       const r1 = dialR * (isMajor ? 0.72 : 0.78);
-      const r2 = dialR * 0.84;
+      const r2 = dialR * 0.85;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
       ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
@@ -927,49 +1009,82 @@
       ctx.stroke();
     }
 
-    // Cardinal Roman numerals & recessed sub-dial ring
-    ctx.font = `600 ${Math.max(8, Math.round(10 * scale))}px Cinzel, Georgia, serif`;
+    // Cardinal Roman numerals
+    ctx.font = `600 ${Math.max(8, Math.round(10.5 * scale))}px Cinzel, Georgia, serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(230, 184, 106, 0.85)';
+    ctx.fillStyle = 'rgba(230, 184, 106, 0.88)';
     const numerals = [
-      ['XII', 0, -dialR * 0.56],
-      ['III', dialR * 0.56, 0],
-      ['VI', 0, dialR * 0.56],
-      ['IX', -dialR * 0.56, 0]
+      ['XII', 0, -dialR * 0.58],
+      ['III', dialR * 0.58, 0],
+      ['VI', 0, dialR * 0.58],
+      ['IX', -dialR * 0.58, 0]
     ];
     for (const [label, nx, ny] of numerals) {
       ctx.fillText(label, nx, ny);
     }
 
+    // Open-Heart Escapement Balance Wheel Sub-Dial (Lower Center)
+    const subY = dialR * 0.31;
+    const subR = dialR * 0.19;
+    ctx.save();
+    ctx.translate(0, subY);
     ctx.beginPath();
-    ctx.arc(0, 0, dialR * 0.36, 0, Math.PI * 2);
+    ctx.arc(0, 0, subR, 0, Math.PI * 2);
+    ctx.fillStyle = '#0d0f12';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(164, 124, 72, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.rotate(Math.sin(state.time * 6.5) * 0.75);
+    ctx.strokeStyle = '#e6b86a';
+    ctx.lineWidth = 1.6 * scale;
+    ctx.beginPath();
+    ctx.arc(0, 0, subR * 0.68, 0, Math.PI * 2);
+    ctx.moveTo(-subR * 0.68, 0);
+    ctx.lineTo(subR * 0.68, 0);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.2 * scale, 0, Math.PI * 2);
+    ctx.fillStyle = '#d94827';
+    ctx.fill();
+    ctx.restore();
+
+    // Recessed center dial ring
+    ctx.beginPath();
+    ctx.arc(0, 0, dialR * 0.34, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(164, 124, 72, 0.35)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Real-time hour/minute + Two Animated Lap-Hands
+    // Real-time hour/minute background hands + Two Animated Chronograph Lap-Hands
     const now = new Date();
     const sec = now.getSeconds() + now.getMilliseconds() / 1000;
     const min = now.getMinutes() + sec / 60;
     const hr = (now.getHours() % 12) + min / 60;
 
-    drawDialHand((hr / 12) * Math.PI * 2 - Math.PI / 2, dialR * 0.42, 3 * scale, 'rgba(200, 207, 214, 0.65)');
-    drawDialHand((min / 60) * Math.PI * 2 - Math.PI / 2, dialR * 0.58, 2 * scale, 'rgba(243, 236, 225, 0.78)');
+    drawDialHand((hr / 12) * Math.PI * 2 - Math.PI / 2, dialR * 0.4, 3 * scale, 'rgba(200, 207, 214, 0.48)');
+    drawDialHand((min / 60) * Math.PI * 2 - Math.PI / 2, dialR * 0.55, 2 * scale, 'rgba(243, 236, 225, 0.6)');
 
-    // Lap-Hand 1: Fast Primary Golden Chronograph Sweep (12s cycle)
+    // Lap-Hand 1: Primary Golden Chronograph Sweep Hand (12s cycle)
     const lapTime = Math.max(0, state.time - state.lapResetOffset);
     const lapFastAngle = ((lapTime / 12) * Math.PI * 2) - Math.PI / 2;
-    drawDialHand(lapFastAngle, dialR * 0.78, 2 * scale, '#ffd98e');
+    drawLapHand(lapFastAngle, dialR * 0.82, 2.2 * scale, '#ffd98e', true);
 
-    // Lap-Hand 2: Copper-Orange Split-Lap Register Hand (60s cycle)
+    // Lap-Hand 2: Copper-Ember Split-Lap Register Hand (60s cycle)
     const lapSplitAngle = ((lapTime / 60) * Math.PI * 2) - Math.PI / 2;
-    drawDialHand(lapSplitAngle, dialR * 0.68, 1.8 * scale, '#ef7d34');
+    drawLapHand(lapSplitAngle, dialR * 0.71, 2.0 * scale, '#ef7d34', false);
 
     // Center cap
     ctx.beginPath();
     ctx.arc(0, 0, 5.5 * scale, 0, Math.PI * 2);
     ctx.fillStyle = '#ffd98e';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.2 * scale, 0, Math.PI * 2);
+    ctx.fillStyle = '#3e2c15';
     ctx.fill();
 
     // Glass specular crescent reflection
@@ -994,6 +1109,39 @@
     ctx.lineWidth = width;
     ctx.lineCap = 'round';
     ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawLapHand(angle, length, width, color, isPrimary) {
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.shadowColor = color;
+    ctx.shadowBlur = isPrimary ? 10 : 7;
+
+    ctx.beginPath();
+    ctx.moveTo(-length * 0.24, 0);
+    ctx.lineTo(length, 0);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Tail counterweight ring (primary) or diamond pointer (split-lap)
+    ctx.beginPath();
+    if (isPrimary) {
+      ctx.arc(-length * 0.22, 0, width * 1.45, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width * 0.75;
+      ctx.stroke();
+    } else {
+      ctx.moveTo(length * 0.62, -width * 1.4);
+      ctx.lineTo(length * 0.74, 0);
+      ctx.lineTo(length * 0.62, width * 1.4);
+      ctx.lineTo(length * 0.5, 0);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -1419,8 +1567,8 @@
     ctx.closePath();
     ctx.fillStyle = leatherGrad;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(164, 124, 72, 0.45)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = state.bellowsHovered ? 'rgba(255, 217, 142, 0.82)' : 'rgba(164, 124, 72, 0.45)';
+    ctx.lineWidth = state.bellowsHovered ? 2 : 1.5;
     ctx.stroke();
 
     // Upper & Lower Hardwood + Bronze Paddles
@@ -1715,6 +1863,22 @@
       ctx.fill();
     }
 
+    // Ambient drifting background sparks
+    for (const sp of ambientSparks) {
+      const t = sp.life / sp.maxLife;
+      const alpha = Math.sin(t * Math.PI) * 0.82;
+      const sx = (sp.x + Math.sin(state.time * 2.2 + sp.phase) * 0.008) * w;
+      const sy = sp.y * h;
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - sp.vx * sp.len * 18, sy - sp.vy * sp.len * 14);
+      ctx.stroke();
+    }
+
     // Anvil strike sparks
     for (const s of sparks) {
       const alpha = 1 - s.life / s.maxLife;
@@ -1820,6 +1984,7 @@
     state.furnacePulse = Math.max(0, state.furnacePulse - dt * 1.4);
     state.anvilFlash = Math.max(0, state.anvilFlash - dt * 2.8);
     state.screenShake = Math.max(0, state.screenShake - dt * 3.5);
+    state.chronoClickPulse = Math.max(0, state.chronoClickPulse - dt * 2.6);
     if (state.hammerSwing > 0) {
       state.hammerSwing = Math.max(0, state.hammerSwing - dt * 4.6);
     }
@@ -1836,6 +2001,17 @@
       e.y += e.vy * dt * (0.7 + state.furnaceHeat * 0.6);
       if (e.life >= e.maxLife || e.y < 0.05) {
         embers[i] = createEmber(false);
+      }
+    }
+
+    // Update Ambient Background Sparks
+    for (let i = 0; i < ambientSparks.length; i++) {
+      const sp = ambientSparks[i];
+      sp.life += dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt * (0.85 + state.furnaceHeat * 0.4);
+      if (sp.life >= sp.maxLife || sp.y < 0.04) {
+        ambientSparks[i] = createAmbientSpark(false);
       }
     }
 
@@ -2138,14 +2314,20 @@
     menuClearedCountEl.textContent = `${records.length} / ${COMMISSIONS.length}`;
     if (records.length === 0) {
       menuBestRankEl.textContent = '—';
+      if (menuPlayMetaEl) menuPlayMetaEl.textContent = 'START FORGE';
     } else {
       const order = { S: 4, A: 3, B: 2, C: 1 };
       const best = records.reduce((acc, r) => (order[r.rank] > order[acc] ? r.rank : acc), 'C');
       menuBestRankEl.textContent = `RANK ${best}`;
+      if (menuPlayMetaEl) {
+        const nextIdx = highestUnlockedIndex();
+        menuPlayMetaEl.textContent = `COMMISSION 0${nextIdx + 1}`;
+      }
     }
   }
 
-  function openDialog(eyebrow, title, htmlBuilder) {
+  function openDialog(eyebrow, title, htmlBuilder, isWide = false) {
+    dialogEl.classList.toggle('is-wide', isWide);
     dialogEyebrowEl.textContent = eyebrow;
     dialogTitleEl.textContent = title;
     dialogContentEl.innerHTML = '';
@@ -2172,31 +2354,61 @@
     return highest;
   }
 
+  const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V'];
+
   function showLevelSelection() {
     openDialog('COMMISSION LEDGER', 'Level Selection', (container) => {
+      const clearedCount = COMMISSIONS.filter((c) => Boolean(saveData.records[c.id])).length;
+      const sRanks = Object.values(saveData.records).filter((r) => r.rank === 'S').length;
+      const pct = Math.round((clearedCount / COMMISSIONS.length) * 100);
+
+      const summary = document.createElement('div');
+      summary.className = 'ledger-summary';
+      summary.innerHTML = `
+        <div class="ledger-summary-left">
+          <span class="ledger-summary-label">GUILD PROGRESS · ${clearedCount} / ${COMMISSIONS.length} COMMISSIONS TEMPERED</span>
+          <div class="ledger-progress-track"><span class="ledger-progress-fill" style="width: ${pct}%"></span></div>
+        </div>
+        <div class="ledger-summary-stats">
+          <span class="ledger-pill">S-RANKS: ${sRanks}</span>
+        </div>
+      `;
+
       const grid = document.createElement('div');
       grid.className = 'level-grid';
+      const nextFrontier = highestUnlockedIndex();
 
       COMMISSIONS.forEach((lvl, idx) => {
         const rec = saveData.records[lvl.id];
         const unlocked = isLevelUnlocked(idx);
+        const isNext = unlocked && !rec && idx === nextFrontier;
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'level-card';
         if (rec) card.classList.add('is-completed');
         if (!unlocked) card.classList.add('is-locked');
+        if (isNext) card.classList.add('is-next');
 
+        const pipsHtml = Array.from({ length: 5 }, (_, p) =>
+          `<span class="difficulty-pip${p < lvl.id ? ' is-lit' : ''}" aria-hidden="true"></span>`
+        ).join('');
+
+        const emblemIcon = unlocked ? ROMAN_NUMERALS[idx] : '🔒';
         const statusHtml = rec
-          ? `<span class="level-status-badge">✓ COMPLETED · RANK ${rec.rank}</span><span>Best ${rec.bestTime}s · ${rec.accuracy}%</span>`
-          : unlocked
-            ? `<span class="level-status-badge">UNLOCKED</span><span>Ready to Forge →</span>`
-            : `<span class="level-status-badge">🔒 LOCKED</span><span>Clear 0${lvl.id - 1} to Unlock</span>`;
+          ? `<span class="rank-crest" title="Best Rank">${rec.rank}</span><span class="level-status-badge">✓ TEMPERED</span><span>Best ${rec.bestTime}s · ${rec.accuracy}%</span>`
+          : isNext
+            ? `<span class="level-status-badge">◈ NEXT COMMISSION</span><span>Ready to Forge →</span>`
+            : unlocked
+              ? `<span class="level-status-badge">UNLOCKED</span><span>Ready to Forge →</span>`
+              : `<span class="level-status-badge">LOCKED</span><span>Clear Commission 0${lvl.id - 1}</span>`;
 
         card.innerHTML = `
+          <div class="level-emblem" aria-hidden="true">${emblemIcon}</div>
           <div>
             <div class="level-card-top">
               <span class="level-card-eyebrow">${lvl.eyebrow}</span>
               <span class="level-difficulty-pill">${lvl.difficulty}</span>
+              <span class="difficulty-pips" aria-label="Difficulty ${lvl.id} of 5">${pipsHtml}</span>
             </div>
             <div class="level-card-title">${lvl.title} — ${lvl.accent}</div>
             <div class="level-card-desc">${lvl.difficultyDesc}</div>
@@ -2221,8 +2433,8 @@
         grid.appendChild(card);
       });
 
-      container.appendChild(grid);
-    });
+      container.append(summary, grid);
+    }, true);
   }
 
   function showHowToPlay() {
@@ -2292,6 +2504,21 @@
     return row;
   }
 
+  function describeControlScheme(scheme) {
+    if (scheme === 'alternate') {
+      return '<span>Active Bindings:</span><span><kbd>ENTER</kbd> Strike Anvil &nbsp;·&nbsp; <kbd>F</kbd> Pump Bellows</span>';
+    }
+    if (scheme === 'pointer') {
+      return '<span>Active Bindings:</span><span><kbd>CLICK</kbd> Anvil or Bellows directly</span>';
+    }
+    return '<span>Active Bindings:</span><span><kbd>SPACE</kbd> Strike Anvil &nbsp;·&nbsp; <kbd>B</kbd> Pump Bellows</span>';
+  }
+
+  function setSliderFill(inputEl) {
+    const pct = Math.round(parseFloat(inputEl.value) * 100);
+    inputEl.style.setProperty('--range-pct', `${pct}%`);
+  }
+
   function showSettings() {
     openDialog('WORKSHOP CALIBRATION', 'Settings', (container) => {
       const list = document.createElement('div');
@@ -2328,7 +2555,7 @@
       // Animation Quality
       const animRow = makeSegmentedRow(
         'Animation Quality',
-        'Particle count, moving shadow passes, and volumetric shimmer',
+        'Particle count, floating sparks, moving shadows, and shimmer',
         [
           { value: 'low', label: 'Low' },
           { value: 'balanced', label: 'Balanced' },
@@ -2342,10 +2569,14 @@
         }
       );
 
+      const keybindPreview = document.createElement('div');
+      keybindPreview.className = 'keybind-preview';
+      keybindPreview.innerHTML = describeControlScheme(saveData.settings.controlScheme);
+
       // Control Preferences
       const ctrlRow = makeSegmentedRow(
         'Control Preferences',
-        'Choose your forging strike and bellows key bindings',
+        'Choose your forging strike and bellows input bindings',
         [
           { value: 'standard', label: 'Space / B' },
           { value: 'alternate', label: 'Enter / F' },
@@ -2354,6 +2585,7 @@
         saveData.settings.controlScheme,
         (val) => {
           saveData.settings.controlScheme = val;
+          keybindPreview.innerHTML = describeControlScheme(val);
           syncControlHintUI();
           persistSave();
         }
@@ -2389,26 +2621,58 @@
         }
       );
 
-      list.append(sfxRow, musRow, animRow, ctrlRow, parRow, tickRow);
+      const footer = document.createElement('div');
+      footer.className = 'settings-footer';
+      footer.innerHTML = `
+        <span class="settings-status" id="settingsStatus">CALIBRATION SAVED AUTOMATICALLY</span>
+        <button class="settings-reset-btn" id="resetSettingsBtn" type="button">RESET DEFAULTS</button>
+      `;
+
+      list.append(sfxRow, musRow, animRow, ctrlRow, keybindPreview, parRow, tickRow, footer);
       container.appendChild(list);
 
+      const sfxInput = container.querySelector('#setVolume');
+      const musInput = container.querySelector('#setMusicVolume');
       const sfxReadout = container.querySelector('#sfxReadout');
       const musicReadout = container.querySelector('#musicReadout');
+      const statusEl = container.querySelector('#settingsStatus');
 
-      container.querySelector('#setVolume').addEventListener('input', (e) => {
+      setSliderFill(sfxInput);
+      setSliderFill(musInput);
+
+      sfxInput.addEventListener('input', (e) => {
         const v = parseFloat(e.target.value);
         saveData.settings.volume = v;
         sfxReadout.textContent = `${Math.round(v * 100)}%`;
+        setSliderFill(sfxInput);
         persistSave();
       });
 
-      container.querySelector('#setMusicVolume').addEventListener('input', (e) => {
+      sfxInput.addEventListener('change', () => {
+        audio.playMechanicalClick(740);
+      });
+
+      musInput.addEventListener('input', (e) => {
         const v = parseFloat(e.target.value);
         saveData.settings.musicVolume = v;
         musicReadout.textContent = `${Math.round(v * 100)}%`;
+        setSliderFill(musInput);
         audio.ensureContext();
         audio.updateAmbientVolume();
         persistSave();
+      });
+
+      container.querySelector('#resetSettingsBtn').addEventListener('click', () => {
+        saveData.settings = { ...defaultSave.settings };
+        seedParticles();
+        syncSoundUI();
+        syncControlHintUI();
+        audio.updateAmbientVolume();
+        persistSave();
+        audio.playMechanicalClick(660);
+        showSettings();
+        const freshStatus = dialogContentEl.querySelector('#settingsStatus');
+        if (freshStatus) freshStatus.textContent = 'DEFAULTS RESTORED';
       });
     });
   }
@@ -2470,6 +2734,11 @@
   document.querySelectorAll('.menu-button[data-action]').forEach((btn) => {
     btn.addEventListener('mouseenter', () => audio.playMechanicalClick(840));
     btn.addEventListener('click', () => {
+      btn.classList.remove('is-triggered');
+      void btn.offsetWidth;
+      btn.classList.add('is-triggered');
+      setTimeout(() => btn.classList.remove('is-triggered'), 360);
+
       audio.playMechanicalClick(620);
       const action = btn.dataset.action;
       if (action === 'play') startLevel(highestUnlockedIndex());
@@ -2505,24 +2774,51 @@
     if (e.target === modalBackdropEl) closeDialog();
   });
 
+  function screenToScene(clientX, clientY) {
+    const anchorX = state.width * 0.68;
+    const anchorY = state.height * 0.54;
+    return {
+      x: (clientX - (anchorX + state.cameraShiftX)) / state.cameraZoom + anchorX,
+      y: (clientY - anchorY) / state.cameraZoom + anchorY
+    };
+  }
+
   window.addEventListener('pointermove', (e) => {
     state.pointer.tx = e.clientX / Math.max(1, window.innerWidth);
     state.pointer.ty = e.clientY / Math.max(1, window.innerHeight);
+
+    if (!modalBackdropEl.hidden) {
+      canvas.style.cursor = 'default';
+      state.chronoHovered = false;
+      state.bellowsHovered = false;
+      state.anvilHovered = false;
+      return;
+    }
+
+    const { x, y } = screenToScene(e.clientX, e.clientY);
+    const b = state.bellowsHitbox;
+    const a = state.anvilHitbox;
+    const c = state.chronoHitbox;
+
+    state.chronoHovered = Math.hypot(x - c.x, y - c.y) <= c.r;
+    state.bellowsHovered = x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    state.anvilHovered = state.mode === 'playing' && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h;
+
+    canvas.style.cursor = (state.chronoHovered || state.bellowsHovered || state.anvilHovered) ? 'pointer' : 'default';
   });
 
   // Interactive Canvas Clicks (Bellows pump, Chronograph lap-hand reset, & Anvil strike)
   canvas.addEventListener('pointerdown', (e) => {
     if (!modalBackdropEl.hidden) return;
-    const anchorX = state.width * 0.68;
-    const anchorY = state.height * 0.54;
-    const x = (e.clientX - (anchorX + state.cameraShiftX)) / state.cameraZoom + anchorX;
-    const y = (e.clientY - anchorY) / state.cameraZoom + anchorY;
+    const { x, y } = screenToScene(e.clientX, e.clientY);
     const b = state.bellowsHitbox;
     const a = state.anvilHitbox;
     const c = state.chronoHitbox;
 
     if (Math.hypot(x - c.x, y - c.y) <= c.r) {
       state.lapResetOffset = state.time;
+      state.chronoClickPulse = 1.0;
+      spawnShockwave(c.x / Math.max(1, state.width), c.y / Math.max(1, state.height), '#ffd98e');
       audio.playMechanicalClick(960);
     } else if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
       pumpBellows(true);
